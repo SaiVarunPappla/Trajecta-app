@@ -1,164 +1,267 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
 import createContextHook from '@nkzw/create-context-hook';
-
-interface User {
-  id: string;
-  name: string;
-  email: string;
-  avatar?: string;
-  preferences: {
-    currency: string;
-    language: string;
-    notifications: boolean;
-  };
-}
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { trpc } from '../lib/trpc';
+import { useAuth } from './AuthProvider';
 
 interface Trip {
   id: string;
+  title: string;
   destination: string;
-  startDate: string;
-  endDate: string;
-  duration: string;
-  currentDay: number;
-  travelers: number;
-  budget: string;
-  status: 'planning' | 'active' | 'completed' | 'canceled';
-  itinerary?: string;
+  start_date: string;
+  end_date: string;
+  duration?: string;
+  group_size: number;
+  budget?: number;
+  currency: string;
+  status: 'planned' | 'active' | 'completed' | 'cancelled';
+  ai_itinerary?: string;
+  weather_data?: string;
+  user_id: string;
+  created_at: string;
+  updated_at: string;
 }
 
-interface Review {
+interface Place {
   id: string;
-  tripId: string;
-  rating: number;
-  text: string;
-  createdAt: string;
+  name: string;
+  description?: string;
+  latitude: number;
+  longitude: number;
+  address?: string;
+  type: string;
+  rating?: number;
+  image_url?: string;
+}
+
+interface Favorite {
+  id: string;
+  user_id: string;
+  place_id: string;
+  created_at: string;
+  places: Place;
 }
 
 interface TravelState {
-  user: User | null;
   currentTrip: Trip | null;
-  savedTrips: Trip[];
-  favorites: string[];
-  reviews: Review[];
+  trips: Trip[];
+  favorites: Favorite[];
   isLoading: boolean;
+  error: string | null;
 }
 
 export const [TravelProvider, useTravelStore] = createContextHook(() => {
+  const { user } = useAuth();
   const [state, setState] = useState<TravelState>({
-    user: null,
-    currentTrip: {
-      id: '1',
-      destination: 'Tokyo, Japan',
-      startDate: '2024-12-20',
-      endDate: '2024-12-27',
-      duration: '7 days',
-      currentDay: 3,
-      travelers: 2,
-      budget: 'mid',
-      status: 'active',
-    },
-    savedTrips: [],
+    currentTrip: null,
+    trips: [],
     favorites: [],
-    reviews: [],
     isLoading: false,
+    error: null,
   });
 
+  // tRPC queries
+  const tripsQuery = trpc.trips.getUserTrips.useQuery(undefined, {
+    enabled: !!user,
+  });
 
+  const favoritesQuery = trpc.places.getFavorites.useQuery(undefined, {
+    enabled: !!user,
+  });
 
-  const loadUserData = useCallback(async () => {
-    try {
-      setState(prev => ({ ...prev, isLoading: true }));
-      
-      // Mock data loading - replace with actual storage implementation
-      console.log('Loading user data...');
-      
-    } catch (error) {
-      console.error('Error loading user data:', error);
-    } finally {
-      setState(prev => ({ ...prev, isLoading: false }));
+  // Update state when queries succeed
+  useEffect(() => {
+    if (tripsQuery.data) {
+      setState(prev => ({ ...prev, trips: tripsQuery.data || [] }));
     }
-  }, []);
+  }, [tripsQuery.data]);
 
   useEffect(() => {
-    loadUserData();
-  }, [loadUserData]);
-
-  const saveTrip = useCallback(async (trip: Trip) => {
-    try {
-      const updatedTrips = [...state.savedTrips, trip];
-      setState(prev => ({ ...prev, savedTrips: updatedTrips }));
-      console.log('Trip saved:', trip);
-    } catch (error) {
-      console.error('Error saving trip:', error);
+    if (favoritesQuery.data) {
+      setState(prev => ({ ...prev, favorites: favoritesQuery.data || [] }));
     }
-  }, [state.savedTrips]);
+  }, [favoritesQuery.data]);
 
-  const updateCurrentTrip = useCallback((trip: Trip) => {
+  useEffect(() => {
+    const error = tripsQuery.error || favoritesQuery.error;
+    if (error) {
+      setState(prev => ({ ...prev, error: error.message }));
+    }
+  }, [tripsQuery.error, favoritesQuery.error]);
+
+  // tRPC mutations
+  const createTripMutation = trpc.trips.create.useMutation();
+  const updateTripMutation = trpc.trips.update.useMutation();
+  const deleteTripMutation = trpc.trips.delete.useMutation();
+  const addToFavoritesMutation = trpc.places.addToFavorites.useMutation();
+  const removeFromFavoritesMutation = trpc.places.removeFromFavorites.useMutation();
+
+  // Handle mutation results
+  useEffect(() => {
+    if (createTripMutation.data) {
+      setState(prev => ({ 
+        ...prev, 
+        trips: [createTripMutation.data, ...prev.trips],
+        currentTrip: createTripMutation.data 
+      }));
+      tripsQuery.refetch();
+    }
+  }, [createTripMutation.data]);
+
+  useEffect(() => {
+    if (updateTripMutation.data) {
+      setState(prev => ({
+        ...prev,
+        trips: prev.trips.map(trip => trip.id === updateTripMutation.data.id ? updateTripMutation.data : trip),
+        currentTrip: prev.currentTrip?.id === updateTripMutation.data.id ? updateTripMutation.data : prev.currentTrip,
+      }));
+      tripsQuery.refetch();
+    }
+  }, [updateTripMutation.data]);
+
+  useEffect(() => {
+    if (deleteTripMutation.isSuccess) {
+      tripsQuery.refetch();
+    }
+  }, [deleteTripMutation.isSuccess]);
+
+  useEffect(() => {
+    if (addToFavoritesMutation.isSuccess || removeFromFavoritesMutation.isSuccess) {
+      favoritesQuery.refetch();
+    }
+  }, [addToFavoritesMutation.isSuccess, removeFromFavoritesMutation.isSuccess]);
+
+  useEffect(() => {
+    const error = createTripMutation.error || updateTripMutation.error || deleteTripMutation.error || 
+                  addToFavoritesMutation.error || removeFromFavoritesMutation.error;
+    if (error) {
+      setState(prev => ({ ...prev, error: error.message }));
+    }
+  }, [createTripMutation.error, updateTripMutation.error, deleteTripMutation.error, 
+      addToFavoritesMutation.error, removeFromFavoritesMutation.error]);
+
+  // Update loading state based on queries
+  useEffect(() => {
+    const isLoading = tripsQuery.isLoading || favoritesQuery.isLoading;
+    setState(prev => ({ ...prev, isLoading }));
+  }, [tripsQuery.isLoading, favoritesQuery.isLoading]);
+
+  // Actions
+  const createTrip = useCallback(async (tripData: {
+    title: string;
+    destination: string;
+    start_date: string;
+    end_date: string;
+    budget?: number;
+    currency?: string;
+    group_size?: number;
+    preferences?: string[];
+    budget_range?: 'budget' | 'mid_range' | 'luxury';
+  }) => {
+    if (!user) throw new Error('User not authenticated');
+    
+    try {
+      await createTripMutation.mutateAsync({
+        ...tripData,
+        currency: tripData.currency || 'USD',
+        group_size: tripData.group_size || 1,
+      });
+    } catch (error) {
+      console.error('Error creating trip:', error);
+      throw error;
+    }
+  }, [user, createTripMutation]);
+
+  const updateTrip = useCallback(async (tripId: string, updates: Partial<Trip>) => {
+    if (!user) throw new Error('User not authenticated');
+    
+    try {
+      await updateTripMutation.mutateAsync({
+        id: tripId,
+        ...updates,
+      });
+    } catch (error) {
+      console.error('Error updating trip:', error);
+      throw error;
+    }
+  }, [user, updateTripMutation]);
+
+  const deleteTrip = useCallback(async (tripId: string) => {
+    if (!user) throw new Error('User not authenticated');
+    
+    try {
+      await deleteTripMutation.mutateAsync({ id: tripId });
+    } catch (error) {
+      console.error('Error deleting trip:', error);
+      throw error;
+    }
+  }, [user, deleteTripMutation]);
+
+  const setCurrentTrip = useCallback((trip: Trip | null) => {
     setState(prev => ({ ...prev, currentTrip: trip }));
   }, []);
 
-  const cancelCurrentTrip = useCallback(() => {
-    setState(prev => {
-      const current = prev.currentTrip;
-      if (!current) return prev;
-      const canceled: Trip = { ...current, status: 'canceled' };
-      return { ...prev, currentTrip: null, savedTrips: [...prev.savedTrips, canceled] };
-    });
-  }, []);
-
-  const addReview = useCallback((tripId: string, rating: number, text: string) => {
-    const sanitized = (text ?? '').toString().slice(0, 500);
-    const review: Review = {
-      id: String(Date.now()),
-      tripId,
-      rating: Math.max(1, Math.min(5, Number(rating) || 5)),
-      text: sanitized,
-      createdAt: new Date().toISOString(),
-    };
-    setState(prev => ({ ...prev, reviews: [...prev.reviews, review] }));
-  }, []);
-
   const addToFavorites = useCallback(async (placeId: string) => {
+    if (!user) throw new Error('User not authenticated');
+    
     try {
-      const updatedFavorites = [...state.favorites, placeId];
-      setState(prev => ({ ...prev, favorites: updatedFavorites }));
-      console.log('Added to favorites:', placeId);
+      await addToFavoritesMutation.mutateAsync({ placeId });
     } catch (error) {
       console.error('Error adding to favorites:', error);
+      throw error;
     }
-  }, [state.favorites]);
+  }, [user, addToFavoritesMutation]);
 
   const removeFromFavorites = useCallback(async (placeId: string) => {
+    if (!user) throw new Error('User not authenticated');
+    
     try {
-      const updatedFavorites = state.favorites.filter(id => id !== placeId);
-      setState(prev => ({ ...prev, favorites: updatedFavorites }));
-      console.log('Removed from favorites:', placeId);
+      await removeFromFavoritesMutation.mutateAsync({ placeId });
     } catch (error) {
       console.error('Error removing from favorites:', error);
+      throw error;
     }
+  }, [user, removeFromFavoritesMutation]);
+
+  const isFavorite = useCallback((placeId: string) => {
+    return state.favorites.some(fav => fav.place_id === placeId);
   }, [state.favorites]);
 
-  const updateUser = useCallback(async (userData: Partial<User>) => {
-    try {
-      const updatedUser = { ...state.user, ...userData } as User;
-      setState(prev => ({ ...prev, user: updatedUser }));
-      console.log('User updated:', updatedUser);
-    } catch (error) {
-      console.error('Error updating user:', error);
-    }
-  }, [state.user]);
+  const clearError = useCallback(() => {
+    setState(prev => ({ ...prev, error: null }));
+  }, []);
 
   const contextValue = useMemo(() => ({
     ...state,
-    saveTrip,
-    updateCurrentTrip,
-    cancelCurrentTrip,
-    addReview,
+    createTrip,
+    updateTrip,
+    deleteTrip,
+    setCurrentTrip,
     addToFavorites,
     removeFromFavorites,
-    updateUser,
-    loadUserData,
-  }), [state, saveTrip, updateCurrentTrip, cancelCurrentTrip, addReview, addToFavorites, removeFromFavorites, updateUser, loadUserData]);
+    isFavorite,
+    clearError,
+    // Expose mutation states for UI feedback
+    isCreatingTrip: createTripMutation.isPending,
+    isUpdatingTrip: updateTripMutation.isPending,
+    isDeletingTrip: deleteTripMutation.isPending,
+    isAddingToFavorites: addToFavoritesMutation.isPending,
+    isRemovingFromFavorites: removeFromFavoritesMutation.isPending,
+  }), [
+    state,
+    createTrip,
+    updateTrip,
+    deleteTrip,
+    setCurrentTrip,
+    addToFavorites,
+    removeFromFavorites,
+    isFavorite,
+    clearError,
+    createTripMutation.isPending,
+    updateTripMutation.isPending,
+    deleteTripMutation.isPending,
+    addToFavoritesMutation.isPending,
+    removeFromFavoritesMutation.isPending,
+  ]);
 
   return contextValue;
 });

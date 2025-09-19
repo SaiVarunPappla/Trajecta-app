@@ -1,94 +1,433 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Dimensions,
-  Animated,
-  ScrollView,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Location from 'expo-location';
+import { router } from 'expo-router';
 import {
+  AlertCircle,
+  Clock,
+  Compass,
+  Filter,
+  Layers,
+  LocateFixed,
   MapPin,
   Navigation,
-  Layers,
+  Satellite,
   Search,
-  Filter,
-  Compass,
-  Zap,
-  Star,
-  Clock,
+  Star
 } from 'lucide-react-native';
-import { router } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Alert,
+  Animated,
+  Dimensions,
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { WebView } from 'react-native-webview';
 
 const { width, height } = Dimensions.get('window');
 
+// Type definitions
+interface Region {
+  latitude: number;
+  longitude: number;
+  latitudeDelta: number;
+  longitudeDelta: number;
+}
+
 const mapPins = [
-  { id: '1', x: width * 0.3, y: height * 0.4, type: 'restaurant', name: 'Ramen Yokocho' },
-  { id: '2', x: width * 0.7, y: height * 0.3, type: 'attraction', name: 'Senso-ji Temple' },
-  { id: '3', x: width * 0.5, y: height * 0.6, type: 'hotel', name: 'Tokyo Hotel' },
-  { id: '4', x: width * 0.2, y: height * 0.7, type: 'activity', name: 'Karaoke Box' },
-  { id: '5', x: width * 0.8, y: height * 0.5, type: 'shopping', name: 'Shibuya Mall' },
+  { 
+    id: '1', 
+    coordinate: { latitude: 17.7231, longitude: 83.3241 }, 
+    type: 'restaurant', 
+    name: 'Coastal Spice Restaurant',
+    description: 'Authentic Andhra cuisine'
+  },
+  { 
+    id: '2', 
+    coordinate: { latitude: 17.7001, longitude: 83.2988 }, 
+    type: 'attraction', 
+    name: 'RK Beach',
+    description: 'Famous beach in Visakhapatnam'
+  },
+  { 
+    id: '3', 
+    coordinate: { latitude: 17.7132, longitude: 83.3056 }, 
+    type: 'hotel', 
+    name: 'Hotel Daspalla',
+    description: 'Luxury accommodation in Vizag'
+  }
 ];
 
 const nearbyPlaces = [
   {
     id: '1',
-    name: 'Senso-ji Temple',
-    distance: '0.3 km',
-    rating: 4.8,
+    name: 'RK Beach',
+    distance: '2.1 km',
+    rating: 4.6,
     type: 'attraction',
-    estimatedTime: '5 min walk',
+    estimatedTime: '8 min drive',
   },
   {
     id: '2',
-    name: 'Ramen Yokocho',
-    distance: '0.5 km',
-    rating: 4.6,
-    type: 'restaurant',
-    estimatedTime: '7 min walk',
+    name: 'Kailasagiri Hill',
+    distance: '3.5 km',
+    rating: 4.7,
+    type: 'attraction',
+    estimatedTime: '12 min drive',
   },
   {
     id: '3',
-    name: 'Tokyo Skytree',
-    distance: '1.2 km',
-    rating: 4.7,
+    name: 'Submarine Museum',
+    distance: '2.8 km',
+    rating: 4.5,
     type: 'attraction',
-    estimatedTime: '15 min walk',
+    estimatedTime: '10 min drive',
+  },
+  {
+    id: '4',
+    name: 'Coastal Spice',
+    distance: '1.2 km',
+    rating: 4.4,
+    type: 'restaurant',
+    estimatedTime: '5 min drive',
   },
 ];
 
+const getPinColor = (type: string) => {
+  switch (type) {
+    case 'restaurant': return '#FF6B6B';
+    case 'attraction': return '#4ECDC4';
+    case 'hotel': return '#FFD93D';
+    case 'activity': return '#A8E6CF';
+    case 'shopping': return '#FF8E53';
+    default: return '#00D4FF';
+  }
+};
+
+// Real Google Maps Component with WebView
+const GoogleMapsComponent = ({ region, mapType }: { region: Region; mapType: string }) => {
+  const apiKey = 'AIzaSyAuKFkzUC-p7RPctekiD_Js91CM2Xg_VOw';
+  
+  const mapHtml = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <style>
+            body { margin: 0; padding: 0; }
+            #map { height: 100vh; width: 100vw; }
+            .coordinates {
+                position: absolute;
+                bottom: 10px;
+                left: 10px;
+                background: rgba(0, 0, 0, 0.8);
+                color: white;
+                padding: 8px 12px;
+                border-radius: 8px;
+                font-size: 12px;
+                z-index: 1000;
+            }
+        </style>
+    </head>
+    <body>
+        <div class="coordinates">
+            📍 ${region.latitude.toFixed(6)}, ${region.longitude.toFixed(6)}
+        </div>
+        <div id="map"></div>
+        
+        <script>
+            let map;
+            let service;
+            let infoWindow;
+            
+            function initMap() {
+                map = new google.maps.Map(document.getElementById("map"), {
+                    zoom: 15,
+                    center: { lat: ${region.latitude}, lng: ${region.longitude} },
+                    mapTypeId: '${mapType === 'satellite' ? 'satellite' : 'roadmap'}',
+                    disableDefaultUI: false,
+                    zoomControl: true,
+                    mapTypeControl: true,
+                    scaleControl: true,
+                    streetViewControl: true,
+                    rotateControl: true,
+                    fullscreenControl: true
+                });
+                
+                infoWindow = new google.maps.InfoWindow();
+                service = new google.maps.places.PlacesService(map);
+                
+                // Add user location marker with custom animation
+                const userMarker = new google.maps.Marker({
+                    position: { lat: ${region.latitude}, lng: ${region.longitude} },
+                    map: map,
+                    title: "Your Current Location",
+                    icon: {
+                        path: google.maps.SymbolPath.CIRCLE,
+                        scale: 12,
+                        fillColor: '#4285F4',
+                        fillOpacity: 1,
+                        strokeColor: '#ffffff',
+                        strokeWeight: 3
+                    },
+                    animation: google.maps.Animation.BOUNCE
+                });
+                
+                // Stop bouncing after 3 seconds
+                setTimeout(() => {
+                    userMarker.setAnimation(null);
+                }, 3000);
+                
+                // Search for nearby places using Places API
+                const request = {
+                    location: { lat: ${region.latitude}, lng: ${region.longitude} },
+                    radius: 2000,
+                    type: ['restaurant', 'tourist_attraction', 'lodging', 'hospital', 'bank']
+                };
+                
+                service.nearbySearch(request, (results, status) => {
+                    if (status === google.maps.places.PlacesServiceStatus.OK && results) {
+                        // Add markers for nearby places
+                        for (let i = 0; i < Math.min(results.length, 10); i++) {
+                            createMarker(results[i]);
+                        }
+                    }
+                });
+                
+                // Add click listener to show places info
+                map.addListener('click', (event) => {
+                    const clickedLocation = event.latLng;
+                    searchNearbyPlaces(clickedLocation);
+                });
+            }
+            
+            function createMarker(place) {
+                if (!place.geometry || !place.geometry.location) return;
+                
+                const marker = new google.maps.Marker({
+                    map: map,
+                    position: place.geometry.location,
+                    title: place.name,
+                    icon: {
+                        path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+                        scale: 5,
+                        fillColor: getPlaceColor(place.types),
+                        fillOpacity: 0.9,
+                        strokeColor: '#ffffff',
+                        strokeWeight: 2
+                    }
+                });
+                
+                marker.addListener('click', () => {
+                    const rating = place.rating ? place.rating.toFixed(1) : 'N/A';
+                    const priceLevel = place.price_level ? '💰'.repeat(place.price_level) : '';
+                    
+                    infoWindow.setContent(\`
+                        <div style="padding: 8px; max-width: 200px;">
+                            <h3 style="margin: 0 0 8px 0; color: #333;">\${place.name}</h3>
+                            <p style="margin: 4px 0; color: #666;">
+                                ⭐ \${rating} \${priceLevel}<br>
+                                📍 \${place.vicinity || 'Visakhapatnam'}
+                            </p>
+                            \${place.photos && place.photos[0] ? 
+                                \`<img src="\${place.photos[0].getUrl({maxWidth: 150, maxHeight: 100})}" 
+                                     style="width: 100%; height: 80px; object-fit: cover; border-radius: 4px;"/>\` 
+                                : ''}
+                        </div>
+                    \`);
+                    infoWindow.open(map, marker);
+                });
+            }
+            
+            function getPlaceColor(types) {
+                if (types.includes('restaurant') || types.includes('food')) return '#FF6B6B';
+                if (types.includes('tourist_attraction')) return '#4ECDC4';
+                if (types.includes('lodging')) return '#FFD93D';
+                if (types.includes('hospital')) return '#FF8E53';
+                if (types.includes('bank')) return '#A8E6CF';
+                return '#00D4FF';
+            }
+            
+            function searchNearbyPlaces(location) {
+                const request = {
+                    location: location,
+                    radius: 500,
+                    type: ['restaurant', 'tourist_attraction']
+                };
+                
+                service.nearbySearch(request, (results, status) => {
+                    if (status === google.maps.places.PlacesServiceStatus.OK && results && results[0]) {
+                        const place = results[0];
+                        infoWindow.setContent(\`
+                            <div style="padding: 8px;">
+                                <h4 style="margin: 0; color: #333;">\${place.name}</h4>
+                                <p style="margin: 4px 0; color: #666;">📍 Nearby place found!</p>
+                            </div>
+                        \`);
+                        infoWindow.setPosition(location);
+                        infoWindow.open(map);
+                    }
+                });
+            }
+            
+            window.initMap = initMap;
+        </script>
+        <script async defer
+            src="https://maps.googleapis.com/maps/api/js?key=${apiKey}&callback=initMap&libraries=geometry,places">
+        </script>
+    </body>
+    </html>
+  `;
+  
+  return (
+    <View style={styles.mapView}>
+      <WebView
+        source={{ html: mapHtml }}
+        style={styles.webview}
+        javaScriptEnabled={true}
+        domStorageEnabled={true}
+        startInLoadingState={true}
+        renderLoading={() => (
+          <View style={styles.loadingContainer}>
+            <LinearGradient
+              colors={['#0B1426', '#1A2332', '#2D3748']}
+              style={styles.loadingGradient}
+            >
+              <Text style={styles.loadingText}>🗺️ Loading Google Maps...</Text>
+              <Text style={styles.loadingSubtext}>Connecting to Google Maps API</Text>
+            </LinearGradient>
+          </View>
+        )}
+        onError={(error) => {
+          console.log('WebView error:', error);
+          Alert.alert('Map Error', 'Failed to load Google Maps. Please check your internet connection.');
+        }}
+        onHttpError={(error) => {
+          console.log('HTTP error:', error);
+        }}
+      />
+    </View>
+  );
+};
+
 export default function MapScreen() {
-  const [selectedPin, setSelectedPin] = useState<any>(null);
-  const [mapMode, setMapMode] = useState<'standard' | 'satellite' | 'ar'>('standard');
+  const [mapMode, setMapMode] = useState<'standard' | 'satellite'>('standard');
+  const [location, setLocation] = useState<Location.LocationObject | null>(null);
+  const [isLocationLoading, setIsLocationLoading] = useState(true);
+  const [locationPermissionStatus, setLocationPermissionStatus] = useState<string>('🔄 Requesting location access...');
+  const [region, setRegion] = useState<Region | null>(null);
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(50)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
-  const [directionText, setDirectionText] = useState<string>('');
-  const fetchMapboxDirections = useCallback(async (): Promise<void> => {
+
+  const requestLocationPermission = useCallback(async () => {
+    setIsLocationLoading(true);
+    setLocationPermissionStatus('🔄 Detecting your location...');
+    
     try {
-      const token = process.env.EXPO_PUBLIC_MAPBOX_TOKEN ?? '';
-      if (!token) {
-        setDirectionText('Set EXPO_PUBLIC_MAPBOX_TOKEN to enable Mapbox directions');
+      const foregroundStatus = await Location.requestForegroundPermissionsAsync();
+      
+      if (foregroundStatus.status !== 'granted') {
+        setLocationPermissionStatus('❌ Location permission denied');
+        // Set fallback to Visakhapatnam if permission denied
+        const fallbackRegion = {
+          latitude: 17.7231,
+          longitude: 83.3241,
+          latitudeDelta: 0.01,
+          longitudeDelta: 0.01,
+        };
+        setRegion(fallbackRegion);
+        Alert.alert(
+          'Location Permission Required',
+          'To show your exact location, please enable location access in your device settings.',
+          [
+            { text: 'Use Default Location', style: 'cancel', onPress: () => {
+              setLocationPermissionStatus('📍 Using default location: Visakhapatnam')
+            }},
+            { text: 'Open Settings', onPress: () => {
+              if (Platform.OS === 'ios') {
+                Linking.openURL('app-settings:');
+              } else {
+                Alert.alert('Settings', 'Please enable location permission in device settings.');
+              }
+            }}
+          ]
+        );
+        setIsLocationLoading(false);
         return;
       }
-      const origin: [number, number] = [139.7006, 35.6895];
-      const dest: [number, number] = [139.7967, 35.7119];
-      const url = "https://api.mapbox.com/directions/v5/mapbox/walking/${origin[0]},${origin[1]};${dest[0]},${dest[1]}?overview=simplified&steps=true&access_token=${token}";
-      const res = await fetch(url);
-      const json = await res.json();
-      const step = json?.routes?.[0]?.legs?.[0]?.steps?.[0]?.maneuver?.instruction as string | undefined;
-      if (step) setDirectionText(step);
-    } catch (e) {
-      console.log('Mapbox directions error', e);
-      setDirectionText('Failed to load directions');
+
+      setLocationPermissionStatus('📡 Getting your precise location...');
+      
+      const currentLocation = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
+      
+      setLocation(currentLocation);
+      setLocationPermissionStatus('✅ Location found successfully!');
+      
+      const newRegion = {
+        latitude: currentLocation.coords.latitude,
+        longitude: currentLocation.coords.longitude,
+        latitudeDelta: 0.01,
+        longitudeDelta: 0.01,
+      };
+      
+      setRegion(newRegion);
+      
+    } catch (error) {
+      console.log('Location error:', error);
+      setLocationPermissionStatus('⚠️ Unable to get location. Using default area.');
+      // Fallback to Visakhapatnam
+      const fallbackRegion = {
+        latitude: 17.7231,
+        longitude: 83.3241,
+        latitudeDelta: 0.01,
+        longitudeDelta: 0.01,
+      };
+      setRegion(fallbackRegion);
+    } finally {
+      setIsLocationLoading(false);
     }
   }, []);
 
+  const centerOnUserLocation = useCallback(() => {
+    if (location && region) {
+      const userRegion = {
+        latitude: location.coords.latitude,
+        longitude: location.coords.longitude,
+        latitudeDelta: 0.01,
+        longitudeDelta: 0.01,
+      };
+      setRegion(userRegion);
+      
+      Alert.alert(
+        'Location Centered',
+        `📍 Centered on: ${userRegion.latitude.toFixed(6)}, ${userRegion.longitude.toFixed(6)}`,
+        [{ text: 'OK' }]
+      );
+    } else {
+      Alert.alert(
+        'Location Required',
+        'Please allow location access to center the map on your position.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Request Location', onPress: requestLocationPermission }
+        ]
+      );
+    }
+  }, [location, region, requestLocationPermission]);
+
   useEffect(() => {
+    requestLocationPermission();
+    
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
@@ -117,66 +456,15 @@ export default function MapScreen() {
       ])
     );
     pulseAnimation.start();
-    fetchMapboxDirections();
 
     return () => pulseAnimation.stop();
-  }, [fetchMapboxDirections, fadeAnim, slideAnim, pulseAnim]);
-
-  const getPinColor = (type: string) => {
-    switch (type) {
-      case 'restaurant': return '#FF6B6B';
-      case 'attraction': return '#4ECDC4';
-      case 'hotel': return '#FFD93D';
-      case 'activity': return '#A8E6CF';
-      case 'shopping': return '#FF8E53';
-      default: return '#00D4FF';
-    }
-  };
-
-  const renderMapPin = (pin: any) => (
-    <Animated.View
-      key={pin.id}
-      style={[
-        styles.mapPin,
-        {
-          left: pin.x - 20,
-          top: pin.y - 40,
-          opacity: fadeAnim,
-        },
-      ]}
-    >
-      <TouchableOpacity
-        onPress={() => setSelectedPin(pin)}
-        style={styles.pinTouchable}
-      >
-        <Animated.View
-          style={[
-            styles.pinContainer,
-            {
-              transform: [{ scale: selectedPin?.id === pin.id ? pulseAnim : 1 }],
-            },
-          ]}
-        >
-          <LinearGradient
-            colors={[getPinColor(pin.type), getPinColor(pin.type) + '80']}
-            style={styles.pinGradient}
-          >
-            <MapPin size={20} color="#FFFFFF" />
-          </LinearGradient>
-          {selectedPin?.id === pin.id && (
-            <View style={styles.pinLabel}>
-              <Text style={styles.pinLabelText}>{pin.name}</Text>
-            </View>
-          )}
-        </Animated.View>
-      </TouchableOpacity>
-    </Animated.View>
-  );
+  }, []);
 
   return (
     <View style={styles.container}>
       <LinearGradient colors={['#0B1426', '#1A2332', '#2D3748']} style={styles.background}>
         <SafeAreaView style={styles.safeArea}>
+          {/* Header */}
           <Animated.View
             style={[
               styles.header,
@@ -189,11 +477,21 @@ export default function MapScreen() {
             <BlurView intensity={20} style={styles.headerBlur}>
               <View style={styles.headerContent}>
                 <View style={styles.headerLeft}>
-                  <Text style={styles.headerTitle}>Smart Map</Text>
-                  <Text style={styles.headerSubtitle}>Tokyo, Japan</Text>
+                  <Text style={styles.headerTitle}>Live Google Maps</Text>
+                  <Text style={styles.headerSubtitle}>
+                    {location ? `✅ Live Location: ${location.coords.latitude.toFixed(4)}, ${location.coords.longitude.toFixed(4)}` : (region ? '📍 Location detected' : '🔄 Detecting location...')}
+                  </Text>
                 </View>
                 <View style={styles.headerRight}>
-                  <TouchableOpacity style={styles.headerButton}>
+                  <TouchableOpacity 
+                    style={styles.headerButton}
+                    onPress={() => {
+                      if (region) {
+                        const url = `https://www.google.com/maps/@${region.latitude},${region.longitude},15z`;
+                        Linking.openURL(url);
+                      }
+                    }}
+                  >
                     <Search size={20} color="#00D4FF" />
                   </TouchableOpacity>
                   <TouchableOpacity style={styles.headerButton}>
@@ -204,52 +502,54 @@ export default function MapScreen() {
             </BlurView>
           </Animated.View>
 
+          {/* Map Container */}
           <View style={styles.mapContainer}>
-            <LinearGradient
-              colors={['#1A2332', '#2D3748', '#4A5568']}
-              style={styles.mapBackground}
-            >
-              <View style={styles.mapGrid}>
-                {Array.from({ length: 20 }).map((_, i) => (
-                  <View key={i} style={styles.gridLine} />
-                ))}
-              </View>
-
-              <View style={styles.userLocation}>
-                <Animated.View
-                  style={[
-                    styles.userDot,
-                    {
-                      transform: [{ scale: pulseAnim }],
-                    },
-                  ]}
+            {region ? (
+              <GoogleMapsComponent region={region} mapType={mapMode} />
+            ) : (
+              <View style={styles.loadingContainer}>
+                <LinearGradient
+                  colors={['#0B1426', '#1A2332', '#2D3748']}
+                  style={styles.loadingGradient}
                 >
-                  <LinearGradient
-                    colors={['#00D4FF', '#7C3AED']}
-                    style={styles.userDotGradient}
-                  />
-                </Animated.View>
+                  <Text style={styles.loadingText}>📍 Detecting your location...</Text>
+                  <Text style={styles.loadingSubtext}>Please allow location access</Text>
+                </LinearGradient>
               </View>
+            )}
 
-              {mapPins.map(renderMapPin)}
-
-              <Animated.View
-                style={[
-                  styles.compassContainer,
-                  {
-                    opacity: fadeAnim,
-                  },
-                ]}
+            {/* Location Button */}
+            <Animated.View
+              style={[
+                styles.locationButton,
+                {
+                  opacity: fadeAnim,
+                  transform: [{ scale: isLocationLoading ? pulseAnim : 1 }],
+                },
+              ]}
+            >
+              <TouchableOpacity 
+                style={styles.locationButtonTouchable}
+                onPress={centerOnUserLocation}
+                disabled={isLocationLoading}
               >
-                <TouchableOpacity style={styles.compassButton}>
-                  <BlurView intensity={20} style={styles.compassBlur}>
-                    <Compass size={24} color="#00D4FF" />
-                  </BlurView>
-                </TouchableOpacity>
-              </Animated.View>
-            </LinearGradient>
+                <BlurView intensity={20} style={styles.locationButtonBlur}>
+                  <LocateFixed size={24} color={location ? "#00D4FF" : "#666"} />
+                </BlurView>
+              </TouchableOpacity>
+            </Animated.View>
+
+            {/* Compass */}
+            <Animated.View style={[styles.compassContainer, { opacity: fadeAnim }]}>
+              <TouchableOpacity style={styles.compassButton}>
+                <BlurView intensity={20} style={styles.compassBlur}>
+                  <Compass size={24} color="#00D4FF" />
+                </BlurView>
+              </TouchableOpacity>
+            </Animated.View>
           </View>
 
+          {/* Map Controls */}
           <Animated.View
             style={[
               styles.mapControls,
@@ -272,12 +572,12 @@ export default function MapScreen() {
                 </TouchableOpacity>
                 
                 <TouchableOpacity
-                  style={[styles.controlButton, mapMode === 'ar' && styles.activeControl]}
-                  onPress={() => setMapMode('ar')}
+                  style={[styles.controlButton, mapMode === 'satellite' && styles.activeControl]}
+                  onPress={() => setMapMode('satellite')}
                 >
-                  <Zap size={20} color={mapMode === 'ar' ? '#FFFFFF' : '#00D4FF'} />
-                  <Text style={[styles.controlText, mapMode === 'ar' && styles.activeControlText]}>
-                    AR
+                  <Satellite size={20} color={mapMode === 'satellite' ? '#FFFFFF' : '#00D4FF'} />
+                  <Text style={[styles.controlText, mapMode === 'satellite' && styles.activeControlText]}>
+                    Satellite
                   </Text>
                 </TouchableOpacity>
                 
@@ -294,6 +594,7 @@ export default function MapScreen() {
             </BlurView>
           </Animated.View>
 
+          {/* Bottom Sheet */}
           <Animated.View
             style={[
               styles.bottomSheet,
@@ -306,13 +607,40 @@ export default function MapScreen() {
             <BlurView intensity={20} style={styles.bottomSheetBlur}>
               <View style={styles.bottomSheetContent}>
                 <View style={styles.bottomSheetHandle} />
-                <Text style={styles.bottomSheetTitle}>Nearby Places</Text>
-                {directionText ? (
-                  <Text style={{ color: '#A0AEC0', marginBottom: 8 }} testID="mapbox-direction-text">{directionText}</Text>
+                
+                {locationPermissionStatus ? (
+                  <View style={styles.statusContainer}>
+                    <AlertCircle size={16} color={location ? "#4ECDC4" : "#FFD93D"} />
+                    <Text style={[styles.statusText, { color: location ? "#4ECDC4" : "#FFD93D" }]}>
+                      {locationPermissionStatus}
+                    </Text>
+                  </View>
                 ) : null}
+                
+                <Text style={styles.bottomSheetTitle}>Nearby Places</Text>
+                
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  {nearbyPlaces.map((place, index) => (
-                    <TouchableOpacity key={place.id} style={styles.placeCard}>
+                  {nearbyPlaces.map((place) => (
+                    <TouchableOpacity 
+                      key={place.id} 
+                      style={styles.placeCard}
+                      onPress={() => {
+                        Alert.alert(
+                          place.name,
+                          `Distance: ${place.distance}\nRating: ${place.rating} ⭐`,
+                          [
+                            { text: 'Cancel', style: 'cancel' },
+                            { 
+                              text: 'Navigate', 
+                              onPress: () => {
+                                const url = 'https://www.google.com/maps/search/' + encodeURIComponent(place.name + ' Visakhapatnam');
+                                Linking.openURL(url);
+                              }
+                            }
+                          ]
+                        );
+                      }}
+                    >
                       <View style={styles.placeCardContent}>
                         <View style={styles.placeHeader}>
                           <Text style={styles.placeName}>{place.name}</Text>
@@ -356,9 +684,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingTop: 10,
-    paddingBottom: 15,
+    paddingBottom: 12,
     zIndex: 10,
   },
   headerBlur: {
@@ -396,79 +724,53 @@ const styles = StyleSheet.create({
   },
   mapContainer: {
     flex: 1,
-    marginHorizontal: 20,
-    marginBottom: 20,
-    borderRadius: 20,
+    marginHorizontal: 16,
+    marginBottom: 16,
+    borderRadius: 16,
     overflow: 'hidden',
   },
-  mapBackground: {
+  mapView: {
     flex: 1,
-    position: 'relative',
   },
-  mapGrid: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-  gridLine: {
-    width: width / 10,
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    marginBottom: height / 20,
-  },
-  userLocation: {
-    position: 'absolute',
-    top: height * 0.5,
-    left: width * 0.5 - 30,
-    zIndex: 5,
-  },
-  userDot: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    overflow: 'hidden',
-  },
-  userDotGradient: {
+  webview: {
     flex: 1,
-    borderRadius: 10,
   },
-  mapPin: {
-    position: 'absolute',
-    zIndex: 3,
-  },
-  pinTouchable: {
-    padding: 10,
-  },
-  pinContainer: {
-    alignItems: 'center',
-  },
-  pinGradient: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  loadingContainer: {
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
   },
-  pinLabel: {
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    marginTop: 4,
+  loadingGradient: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: '100%',
   },
-  pinLabelText: {
+  loadingText: {
+    fontSize: 18,
+    fontWeight: 'bold',
     color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '600',
+    marginBottom: 8,
+  },
+  loadingSubtext: {
+    fontSize: 14,
+    color: '#00D4FF',
+  },
+  locationButton: {
+    position: 'absolute',
+    bottom: 120,
+    right: 20,
+  },
+  locationButtonTouchable: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    overflow: 'hidden',
+  },
+  locationButtonBlur: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   compassContainer: {
     position: 'absolute',
@@ -487,8 +789,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   mapControls: {
-    paddingHorizontal: 20,
-    paddingBottom: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 8,
   },
   controlsBlur: {
     borderRadius: 16,
@@ -537,7 +839,7 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   bottomSheet: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingBottom: 100,
   },
   bottomSheetBlur: {
@@ -554,6 +856,20 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     alignSelf: 'center',
     marginBottom: 16,
+  },
+  statusContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderRadius: 8,
+  },
+  statusText: {
+    fontSize: 14,
+    marginLeft: 8,
+    fontWeight: '500',
   },
   bottomSheetTitle: {
     fontSize: 18,

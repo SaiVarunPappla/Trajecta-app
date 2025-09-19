@@ -1,9 +1,8 @@
-import { Tabs } from "expo-router";
-import React from "react";
-import { Platform, StyleSheet, View } from "react-native";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
-import { Home, Map, MessageCircle, User, Compass } from "lucide-react-native";
+import { Tabs } from "expo-router";
+import { Compass, Home, Map, MessageCircle, User } from "lucide-react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 export default function TabLayout() {
   return (
@@ -12,18 +11,18 @@ export default function TabLayout() {
         headerShown: false,
         tabBarStyle: {
           position: 'absolute',
-          bottom: 20,
-          left: 20,
-          right: 20,
-          height: 80,
+          bottom: 16,
+          left: 16,
+          right: 16,
+          height: 72,
           backgroundColor: Platform.OS === 'ios' ? 'transparent' : 'rgba(11, 20, 38, 0.95)',
           borderTopWidth: 0,
-          borderRadius: 25,
+          borderRadius: 20,
           shadowColor: '#000',
-          shadowOffset: { width: 0, height: 10 },
+          shadowOffset: { width: 0, height: 8 },
           shadowOpacity: 0.3,
-          shadowRadius: 20,
-          elevation: 15,
+          shadowRadius: 16,
+          elevation: 12,
         },
         tabBarBackground: () => (
           Platform.OS === 'ios' ? (
@@ -47,13 +46,13 @@ export default function TabLayout() {
         tabBarActiveTintColor: '#00D4FF',
         tabBarInactiveTintColor: 'rgba(255, 255, 255, 0.5)',
         tabBarLabelStyle: {
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: '600',
-          marginTop: 4,
-          marginBottom: 8,
+          marginTop: 2,
+          marginBottom: 6,
         },
         tabBarIconStyle: {
-          marginTop: 8,
+          marginTop: 6,
         },
       }}
     >

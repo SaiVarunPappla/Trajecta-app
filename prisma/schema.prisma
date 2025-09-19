@@ -1,0 +1,180 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String
+  password      String?  // Optional for OAuth users
+  avatar        String?
+  provider      String   @default("email") // "email", "google"
+  providerId    String?  // Google ID for OAuth users
+  emailVerified Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  // Travel-related fields
+  tripsCount       Int @default(0)
+  countriesVisited Int @default(0)
+  totalDistance    Float @default(0)
+  
+  // Relationships
+  trips         Trip[]
+  favorites     Favorite[]
+  sessions      Session[]
+  
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("sessions")
+}
+
+model Trip {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  destination String
+  startDate   DateTime
+  endDate     DateTime
+  budget      Float?
+  currency    String   @default("USD")
+  status      String   @default("planned") // "planned", "active", "completed"
+  
+  // Enhanced trip planning fields
+  fromLocation      String?
+  toLocation        String
+  travelMode        String?  // "flight", "train", "car", "bus", "mixed"
+  duration          String?  // "weekend", "long_holiday", "workation"
+  groupSize         Int      @default(1)
+  groupType         String?  // "solo", "couple", "family", "friends", "corporate"
+  preferences       String?  // JSON array of preferences
+  budgetRange       String?  // "budget", "mid_range", "luxury"
+  weatherData       String?  // JSON weather forecast data
+  aiItinerary       String?  // JSON generated AI itinerary
+  emergencyContacts String?  // JSON emergency contact info
+  calendarEventId   String?  // Google Calendar event ID
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  places     TripPlace[]
+  activities TripActivity[]
+  bookings   TripBooking[]
+  
+  @@map("trips")
+}
+
+model Place {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+  latitude    Float
+  longitude   Float
+  address     String?
+  type        String  // "restaurant", "attraction", "hotel", "activity", "shopping"
+  rating      Float?
+  imageUrl    String?
+  
+  // Enhanced place data
+  placeId     String?  // Google Places API ID
+  phoneNumber String?
+  website     String?
+  openingHours String? // JSON opening hours data
+  priceLevel  Int?     // 0-4 price level from Google Places
+  reviews     String?  // JSON reviews data
+  photos      String?  // JSON array of photo URLs
+  amenities   String?  // JSON array of amenities
+  
+  tripPlaces TripPlace[]
+  favorites  Favorite[]
+  
+  @@map("places")
+}
+
+model TripPlace {
+  id       String @id @default(cuid())
+  tripId   String
+  placeId  String
+  order    Int
+  visitDate DateTime?
+  notes    String?
+  
+  trip  Trip  @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  place Place @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  
+  @@unique([tripId, placeId])
+  @@map("trip_places")
+}
+
+model Favorite {
+  id      String @id @default(cuid())
+  userId  String
+  placeId String
+  createdAt DateTime @default(now())
+  
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  place Place @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, placeId])
+  @@map("favorites")
+}
+
+model TripActivity {
+  id          String   @id @default(cuid())
+  tripId      String
+  title       String
+  description String?
+  startTime   DateTime
+  endTime     DateTime
+  location    String?
+  type        String   // "meal", "activity", "transport", "accommodation"
+  cost        Float?
+  bookingId   String?
+  aiGenerated Boolean  @default(false)
+  
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  
+  @@map("trip_activities")
+}
+
+model TripBooking {
+  id            String   @id @default(cuid())
+  tripId        String
+  type          String   // "flight", "hotel", "activity", "transport"
+  providerName  String?
+  bookingRef    String?
+  status        String   @default("pending") // "pending", "confirmed", "cancelled"
+  cost          Float?
+  currency      String   @default("USD")
+  bookingData   String?  // JSON booking details
+  createdAt     DateTime @default(now())
+  
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  
+  @@map("trip_bookings")
+}

@@ -1,258 +1,379 @@
-import React, { useState, useRef, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Dimensions,
-  Animated,
-} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BlurView } from 'expo-blur';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Stack, router } from 'expo-router';
+import * as Location from 'expo-location';
+import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import {
   ArrowLeft,
-  Navigation,
-  MapPin,
-  Compass,
-  Zap,
-  Camera,
-  Target,
+  Car,
   Clock,
-  Star,
+  Compass,
+  MapPin,
+  Navigation,
+  Route,
+  User
 } from 'lucide-react-native';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Dimensions,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
+import { MapsService } from '../lib/services/maps';
 
 const { width, height } = Dimensions.get('window');
 
-const arPins = [
-  { id: '1', x: width * 0.3, y: height * 0.4, distance: '50m', name: 'Ramen Shop', type: 'restaurant' },
-  { id: '2', x: width * 0.7, y: height * 0.3, distance: '120m', name: 'Temple', type: 'attraction' },
-  { id: '3', x: width * 0.5, y: height * 0.6, distance: '200m', name: 'Hotel', type: 'hotel' },
-];
+interface NavigationStep {
+  instruction: string;
+  distance: string;
+  duration: string;
+  coordinates: {
+    latitude: number;
+    longitude: number;
+  };
+}
 
 export default function ARNavigationScreen() {
-  const [isARActive, setIsARActive] = useState<boolean>(true);
-  const [selectedPin, setSelectedPin] = useState<any>(null);
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const router = useRouter();
+  const [location, setLocation] = useState<Location.LocationObject | null>(null);
+  const [destination, setDestination] = useState<string>('');
+  const [isNavigating, setIsNavigating] = useState(false);
+  const [navigationSteps, setNavigationSteps] = useState<NavigationStep[]>([]);
+  const [currentStep, setCurrentStep] = useState(0);
+  const [routeCoordinates, setRouteCoordinates] = useState<any[]>([]);
+  const [travelMode, setTravelMode] = useState<'driving' | 'walking'>('driving');
+  const [isLoading, setIsLoading] = useState(false);
+  const mapRef = useRef<MapView>(null);
 
   useEffect(() => {
-    Animated.timing(fadeAnim, {
-      toValue: 1,
-      duration: 1000,
-      useNativeDriver: true,
-    }).start();
-
-    const pulseAnimation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1.2,
-          duration: 1500,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 1500,
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    pulseAnimation.start();
-
-    return () => pulseAnimation.stop();
+    getCurrentLocation();
   }, []);
 
-  const getPinColor = (type: string) => {
-    switch (type) {
-      case 'restaurant': return '#FF6B6B';
-      case 'attraction': return '#4ECDC4';
-      case 'hotel': return '#FFD93D';
-      default: return '#00D4FF';
+  const getCurrentLocation = async () => {
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Denied', 'Location permission is required for navigation');
+        return;
+      }
+
+      const currentLocation = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
+      setLocation(currentLocation);
+    } catch (error) {
+      console.error('Error getting location:', error);
+      Alert.alert('Error', 'Failed to get current location');
     }
   };
 
-  const renderARPin = (pin: any) => (
-    <Animated.View
-      key={pin.id}
-      style={[
-        styles.arPin,
+  const startNavigation = async (destinationName: string) => {
+    if (!location) {
+      Alert.alert('Error', 'Current location not available');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      // Get directions using Google Maps API
+      const directions = await MapsService.getDirections(
         {
-          left: pin.x - 30,
-          top: pin.y - 60,
-          opacity: fadeAnim,
-          transform: [{ scale: pulseAnim }],
+          lat: location.coords.latitude,
+          lng: location.coords.longitude,
         },
-      ]}
-    >
-      <TouchableOpacity
-        onPress={() => setSelectedPin(pin)}
-        style={styles.arPinTouchable}
-      >
-        <LinearGradient
-          colors={[getPinColor(pin.type), getPinColor(pin.type) + '80']}
-          style={styles.arPinGradient}
-        >
-          <MapPin size={24} color="#FFFFFF" />
-        </LinearGradient>
-        <View style={styles.arPinInfo}>
-          <Text style={styles.arPinDistance}>{pin.distance}</Text>
-          <Text style={styles.arPinName}>{pin.name}</Text>
-        </View>
-      </TouchableOpacity>
-    </Animated.View>
-  );
+        destinationName,
+        travelMode
+      );
+
+      if (directions.routes && directions.routes.length > 0) {
+        const route = directions.routes[0];
+        const steps: NavigationStep[] = [];
+        const coordinates: any[] = [];
+
+        // Process route steps
+        route.legs.forEach((leg) => {
+          leg.steps.forEach((step) => {
+            steps.push({
+              instruction: step.html_instructions.replace(/<[^>]*>/g, ''),
+              distance: step.distance.text,
+              duration: step.duration.text,
+              coordinates: {
+                latitude: step.start_location.lat,
+                longitude: step.start_location.lng,
+              },
+            });
+
+            coordinates.push({
+              latitude: step.start_location.lat,
+              longitude: step.start_location.lng,
+            });
+          });
+        });
+
+        setNavigationSteps(steps);
+        setRouteCoordinates(coordinates);
+        setIsNavigating(true);
+        setCurrentStep(0);
+
+        // Fit map to show route
+        if (mapRef.current && coordinates.length > 0) {
+          mapRef.current.fitToCoordinates(coordinates, {
+            edgePadding: { top: 50, right: 50, bottom: 50, left: 50 },
+            animated: true,
+          });
+        }
+      }
+    } catch (error) {
+      console.error('Navigation error:', error);
+      Alert.alert('Error', 'Failed to get navigation directions');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const stopNavigation = () => {
+    setIsNavigating(false);
+    setNavigationSteps([]);
+    setRouteCoordinates([]);
+    setCurrentStep(0);
+  };
+
+  const nextStep = () => {
+    if (currentStep < navigationSteps.length - 1) {
+      setCurrentStep(currentStep + 1);
+    }
+  };
+
+  const previousStep = () => {
+    if (currentStep > 0) {
+      setCurrentStep(currentStep - 1);
+    }
+  };
+
+  const popularDestinations = [
+    'India Gate, New Delhi',
+    'Gateway of India, Mumbai',
+    'Hawa Mahal, Jaipur',
+    'Marina Beach, Chennai',
+    'Palace of Mysore, Mysore',
+    'Red Fort, Delhi',
+    'Charminar, Hyderabad',
+    'Victoria Memorial, Kolkata',
+  ];
 
   return (
     <View style={styles.container}>
-      <Stack.Screen
-        options={{
-          headerShown: true,
-          headerTransparent: true,
-          headerTitle: '',
-          headerLeft: () => (
-            <TouchableOpacity
-              style={styles.backButton}
-              onPress={() => router.back()}
-            >
-              <BlurView intensity={20} style={styles.backButtonBlur}>
-                <ArrowLeft size={24} color="#FFFFFF" />
-              </BlurView>
-            </TouchableOpacity>
-          ),
-        }}
-      />
+      <StatusBar style="light" />
 
-      <LinearGradient colors={['#0B1426', '#1A2332', '#2D3748']} style={styles.background}>
-        <SafeAreaView style={styles.safeArea}>
-          <Animated.View
-            style={[
-              styles.arContainer,
-              {
-                opacity: fadeAnim,
-              },
-            ]}
+      <LinearGradient
+        colors={['#0B1426', '#1A2332', '#2D3748']}
+        style={styles.background}
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={() => router.back()}
           >
-            <LinearGradient
-              colors={['#1A2332', '#2D3748', '#4A5568']}
-              style={styles.arBackground}
+            <ArrowLeft size={24} color="white" />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>AR Navigation</Text>
+          <View style={styles.headerRight}>
+            <Navigation size={24} color="#3B82F6" />
+          </View>
+        </View>
+
+        {/* Map View */}
+        <View style={styles.mapContainer}>
+          {location ? (
+            <MapView
+              ref={mapRef}
+              style={styles.map}
+              provider={PROVIDER_GOOGLE}
+              initialRegion={{
+                latitude: location.coords.latitude,
+                longitude: location.coords.longitude,
+                latitudeDelta: 0.01,
+                longitudeDelta: 0.01,
+              }}
+              showsUserLocation={true}
+              showsMyLocationButton={true}
+              followsUserLocation={isNavigating}
             >
-              <View style={styles.arOverlay}>
-                <View style={styles.compassIndicator}>
-                  <Animated.View
-                    style={[
-                      styles.compassNeedle,
-                      {
-                        transform: [{ rotate: '45deg' }],
-                      },
-                    ]}
-                  >
-                    <LinearGradient
-                      colors={['#00D4FF', '#7C3AED']}
-                      style={styles.compassNeedleGradient}
-                    />
-                  </Animated.View>
-                </View>
+              {/* Current location marker */}
+              <Marker
+                coordinate={{
+                  latitude: location.coords.latitude,
+                  longitude: location.coords.longitude,
+                }}
+                title="Your Location"
+                pinColor="blue"
+              />
 
-                <View style={styles.crosshair}>
-                  <Target size={40} color="rgba(255, 255, 255, 0.6)" />
-                </View>
+              {/* Route polyline */}
+              {routeCoordinates.length > 0 && (
+                <Polyline
+                  coordinates={routeCoordinates}
+                  strokeColor="#3B82F6"
+                  strokeWidth={4}
+                />
+              )}
 
-                {arPins.map(renderARPin)}
-
-                <View style={styles.directionIndicator}>
-                  <BlurView intensity={20} style={styles.directionBlur}>
-                    <View style={styles.directionContent}>
-                      <Navigation size={20} color="#00D4FF" />
-                      <Text style={styles.directionText}>Turn right in 50m</Text>
-                    </View>
-                  </BlurView>
-                </View>
-              </View>
-            </LinearGradient>
-          </Animated.View>
-
-          <Animated.View
-            style={[
-              styles.arControls,
-              {
-                opacity: fadeAnim,
-              },
-            ]}
-          >
-            <BlurView intensity={20} style={styles.controlsBlur}>
-              <View style={styles.controlsContent}>
-                <TouchableOpacity style={styles.controlButton}>
-                  <Camera size={24} color="#00D4FF" />
-                </TouchableOpacity>
-                
-                <TouchableOpacity
-                  style={[styles.arToggle, isARActive && styles.arToggleActive]}
-                  onPress={() => setIsARActive(!isARActive)}
-                >
-                  <LinearGradient
-                    colors={isARActive ? ['#00D4FF', '#7C3AED'] : ['rgba(255, 255, 255, 0.1)', 'rgba(255, 255, 255, 0.05)']}
-                    style={styles.arToggleGradient}
-                  >
-                    <Zap size={20} color="#FFFFFF" />
-                    <Text style={styles.arToggleText}>AR Mode</Text>
-                  </LinearGradient>
-                </TouchableOpacity>
-                
-                <TouchableOpacity style={styles.controlButton}>
-                  <Compass size={24} color="#00D4FF" />
-                </TouchableOpacity>
-              </View>
-            </BlurView>
-          </Animated.View>
-
-          {selectedPin && (
-            <Animated.View
-              style={[
-                styles.pinDetails,
-                {
-                  opacity: fadeAnim,
-                },
-              ]}
-            >
-              <BlurView intensity={20} style={styles.pinDetailsBlur}>
-                <View style={styles.pinDetailsContent}>
-                  <View style={styles.pinDetailsHeader}>
-                    <Text style={styles.pinDetailsName}>{selectedPin.name}</Text>
-                    <TouchableOpacity onPress={() => setSelectedPin(null)}>
-                      <Text style={styles.closeButton}>×</Text>
-                    </TouchableOpacity>
-                  </View>
-                  
-                  <View style={styles.pinDetailsInfo}>
-                    <View style={styles.pinDetailItem}>
-                      <MapPin size={16} color="#00D4FF" />
-                      <Text style={styles.pinDetailText}>{selectedPin.distance} away</Text>
-                    </View>
-                    <View style={styles.pinDetailItem}>
-                      <Clock size={16} color="#00D4FF" />
-                      <Text style={styles.pinDetailText}>2 min walk</Text>
-                    </View>
-                    <View style={styles.pinDetailItem}>
-                      <Star size={16} color="#FFD700" />
-                      <Text style={styles.pinDetailText}>4.8 rating</Text>
-                    </View>
-                  </View>
-
-                  <TouchableOpacity style={styles.navigateButton}>
-                    <LinearGradient
-                      colors={['#00D4FF', '#7C3AED']}
-                      style={styles.navigateGradient}
-                    >
-                      <Navigation size={16} color="#FFFFFF" />
-                      <Text style={styles.navigateText}>Navigate Here</Text>
-                    </LinearGradient>
-                  </TouchableOpacity>
-                </View>
-              </BlurView>
-            </Animated.View>
+              {/* Navigation steps markers */}
+              {navigationSteps.map((step, index) => (
+                <Marker
+                  key={index}
+                  coordinate={step.coordinates}
+                  title={`Step ${index + 1}`}
+                  description={step.instruction}
+                  pinColor={index === currentStep ? 'red' : 'orange'}
+                />
+              ))}
+            </MapView>
+          ) : (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color="#3B82F6" />
+              <Text style={styles.loadingText}>Getting your location...</Text>
+            </View>
           )}
-        </SafeAreaView>
+        </View>
+
+        {/* Navigation Controls */}
+        {!isNavigating ? (
+          <View style={styles.controlsContainer}>
+            <Text style={styles.controlsTitle}>Where do you want to go?</Text>
+
+            {/* Travel Mode Selection */}
+            <View style={styles.travelModeContainer}>
+              <TouchableOpacity
+                style={[
+                  styles.travelModeButton,
+                  travelMode === 'driving' && styles.activeTravelMode,
+                ]}
+                onPress={() => setTravelMode('driving')}
+              >
+                <Car size={20} color={travelMode === 'driving' ? 'white' : '#6B7280'} />
+                <Text
+                  style={[
+                    styles.travelModeText,
+                    travelMode === 'driving' && styles.activeTravelModeText,
+                  ]}
+                >
+                  Driving
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.travelModeButton,
+                  travelMode === 'walking' && styles.activeTravelMode,
+                ]}
+                onPress={() => setTravelMode('walking')}
+              >
+                <User size={20} color={travelMode === 'walking' ? 'white' : '#6B7280'} />
+                <Text
+                  style={[
+                    styles.travelModeText,
+                    travelMode === 'walking' && styles.activeTravelModeText,
+                  ]}
+                >
+                  Walking
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Popular Destinations */}
+            <Text style={styles.popularTitle}>Popular Destinations</Text>
+            <View style={styles.destinationsContainer}>
+              {popularDestinations.map((dest, index) => (
+                <TouchableOpacity
+                  key={index}
+                  style={styles.destinationButton}
+                  onPress={() => startNavigation(dest)}
+                  disabled={isLoading}
+                >
+                  <MapPin size={16} color="#3B82F6" />
+                  <Text style={styles.destinationText}>{dest}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        ) : (
+          <View style={styles.navigationContainer}>
+            {/* Current Step */}
+            <View style={styles.currentStepContainer}>
+              <View style={styles.stepHeader}>
+                <Compass size={20} color="#3B82F6" />
+                <Text style={styles.stepNumber}>
+                  Step {currentStep + 1} of {navigationSteps.length}
+                </Text>
+              </View>
+
+              {navigationSteps[currentStep] && (
+                <>
+                  <Text style={styles.stepInstruction}>
+                    {navigationSteps[currentStep].instruction}
+                  </Text>
+                  <View style={styles.stepDetails}>
+                    <View style={styles.stepDetail}>
+                      <Route size={16} color="#6B7280" />
+                      <Text style={styles.stepDetailText}>
+                        {navigationSteps[currentStep].distance}
+                      </Text>
+                    </View>
+                    <View style={styles.stepDetail}>
+                      <Clock size={16} color="#6B7280" />
+                      <Text style={styles.stepDetailText}>
+                        {navigationSteps[currentStep].duration}
+                      </Text>
+                    </View>
+                  </View>
+                </>
+              )}
+            </View>
+
+            {/* Navigation Controls */}
+            <View style={styles.navigationControls}>
+              <TouchableOpacity
+                style={[styles.navButton, currentStep === 0 && styles.disabledButton]}
+                onPress={previousStep}
+                disabled={currentStep === 0}
+              >
+                <Text style={styles.navButtonText}>Previous</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.stopButton}
+                onPress={stopNavigation}
+              >
+                <Text style={styles.stopButtonText}>Stop Navigation</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.navButton,
+                  currentStep === navigationSteps.length - 1 && styles.disabledButton,
+                ]}
+                onPress={nextStep}
+                disabled={currentStep === navigationSteps.length - 1}
+              >
+                <Text style={styles.navButtonText}>Next</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {/* Loading Overlay */}
+        {isLoading && (
+          <View style={styles.loadingOverlay}>
+            <ActivityIndicator size="large" color="#3B82F6" />
+            <Text style={styles.loadingText}>Getting directions...</Text>
+          </View>
+        )}
       </LinearGradient>
     </View>
   );
@@ -265,229 +386,193 @@ const styles = StyleSheet.create({
   background: {
     flex: 1,
   },
-  safeArea: {
-    flex: 1,
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 50,
+    paddingBottom: 16,
   },
   backButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    overflow: 'hidden',
-    marginLeft: 20,
-  },
-  backButtonBlur: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  arContainer: {
-    flex: 1,
-    margin: 20,
+    width: 40,
+    height: 40,
     borderRadius: 20,
-    overflow: 'hidden',
-  },
-  arBackground: {
-    flex: 1,
-  },
-  arOverlay: {
-    flex: 1,
-    position: 'relative',
-  },
-  compassIndicator: {
-    position: 'absolute',
-    top: 20,
-    left: 20,
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 5,
   },
-  compassNeedle: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    overflow: 'hidden',
-  },
-  compassNeedleGradient: {
-    flex: 1,
-    borderRadius: 15,
-  },
-  crosshair: {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    marginTop: -20,
-    marginLeft: -20,
-    zIndex: 3,
-  },
-  arPin: {
-    position: 'absolute',
-    zIndex: 4,
-  },
-  arPinTouchable: {
-    alignItems: 'center',
-  },
-  arPinGradient: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  arPinInfo: {
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
-    marginTop: 8,
-    alignItems: 'center',
-  },
-  arPinDistance: {
-    fontSize: 12,
+  headerTitle: {
+    fontSize: 20,
     fontWeight: 'bold',
-    color: '#00D4FF',
+    color: 'white',
   },
-  arPinName: {
-    fontSize: 10,
-    color: '#FFFFFF',
-    marginTop: 2,
+  headerRight: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  directionIndicator: {
-    position: 'absolute',
-    top: 100,
-    left: 20,
-    right: 20,
-  },
-  directionBlur: {
-    borderRadius: 12,
+  mapContainer: {
+    flex: 1,
+    margin: 16,
+    borderRadius: 16,
     overflow: 'hidden',
   },
-  directionContent: {
+  map: {
+    flex: 1,
+  },
+  loadingContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.1)',
+  },
+  loadingText: {
+    color: 'white',
+    marginTop: 16,
+    fontSize: 16,
+  },
+  controlsContainer: {
+    padding: 16,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+  },
+  controlsTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: 'white',
+    marginBottom: 16,
+    textAlign: 'center',
+  },
+  travelModeContainer: {
+    flexDirection: 'row',
+    marginBottom: 20,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 12,
+    padding: 4,
+  },
+  travelModeButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    borderRadius: 8,
+    gap: 8,
+  },
+  activeTravelMode: {
+    backgroundColor: '#3B82F6',
+  },
+  travelModeText: {
+    color: '#6B7280',
+    fontWeight: '600',
+  },
+  activeTravelModeText: {
+    color: 'white',
+  },
+  popularTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: 'white',
+    marginBottom: 12,
+  },
+  destinationsContainer: {
+    gap: 8,
+  },
+  destinationButton: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,
-    backgroundColor: 'rgba(0, 0, 0, 0.3)',
-  },
-  directionText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '600',
-    marginLeft: 8,
-  },
-  arControls: {
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-  },
-  controlsBlur: {
-    borderRadius: 16,
-    overflow: 'hidden',
-  },
-  controlsContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 16,
-    backgroundColor: 'rgba(0, 0, 0, 0.3)',
-  },
-  controlButton: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  arToggle: {
-    flex: 1,
-    marginHorizontal: 16,
+    backgroundColor: 'rgba(255,255,255,0.1)',
     borderRadius: 12,
-    overflow: 'hidden',
+    gap: 12,
   },
-  arToggleActive: {
-    shadowColor: '#00D4FF',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
+  destinationText: {
+    color: 'white',
+    fontSize: 14,
+    fontWeight: '500',
   },
-  arToggleGradient: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
+  navigationContainer: {
+    padding: 16,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
   },
-  arToggleText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginLeft: 8,
-  },
-  pinDetails: {
-    position: 'absolute',
-    bottom: 120,
-    left: 20,
-    right: 20,
-  },
-  pinDetailsBlur: {
+  currentStepContainer: {
+    backgroundColor: 'rgba(59,130,246,0.2)',
     borderRadius: 16,
-    overflow: 'hidden',
-  },
-  pinDetailsContent: {
-    padding: 20,
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
-  },
-  pinDetailsHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  pinDetailsName: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-  },
-  closeButton: {
-    fontSize: 24,
-    color: 'rgba(255, 255, 255, 0.7)',
-    fontWeight: 'bold',
-  },
-  pinDetailsInfo: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    padding: 16,
     marginBottom: 16,
   },
-  pinDetailItem: {
+  stepHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    marginBottom: 8,
+    gap: 8,
   },
-  pinDetailText: {
-    color: 'rgba(255, 255, 255, 0.8)',
-    fontSize: 12,
-    marginLeft: 4,
+  stepNumber: {
+    color: '#3B82F6',
+    fontWeight: '600',
+    fontSize: 14,
   },
-  navigateButton: {
-    borderRadius: 12,
-    overflow: 'hidden',
+  stepInstruction: {
+    color: 'white',
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 12,
   },
-  navigateGradient: {
+  stepDetails: {
     flexDirection: 'row',
+    gap: 16,
+  },
+  stepDetail: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  stepDetailText: {
+    color: '#E5E7EB',
+    fontSize: 12,
+  },
+  navigationControls: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  navButton: {
+    flex: 1,
+    backgroundColor: 'rgba(59,130,246,0.2)',
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  disabledButton: {
+    opacity: 0.5,
+  },
+  navButtonText: {
+    color: '#3B82F6',
+    fontWeight: '600',
+  },
+  stopButton: {
+    flex: 2,
+    backgroundColor: '#EF4444',
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  stopButtonText: {
+    color: 'white',
+    fontWeight: '600',
+  },
+  loadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.7)',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
-  },
-  navigateText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginLeft: 8,
   },
 });

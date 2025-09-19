@@ -1,17 +1,25 @@
 {
   "expo": {
-    "name": "MyApp",
-    "slug": "MyApp",
+    "name": "Trajecta",
+    "slug": "trajecta",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "myapp",
+    "scheme": "trajecta",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "This app uses location to provide navigation and nearby places.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "This app uses location to provide navigation and nearby places."
+      },
+      "config": {
+        "googleMapsApiKey": "AIzaSyAuKFkzUC-p7RPctekiD_Js91CM2Xg_VOw"
+      }
     },
     "android": {
+      "package": "com.trajecta.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -19,14 +27,40 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyAuKFkzUC-p7RPctekiD_Js91CM2Xg_VOw"
+        }
+      }
     },
     "web": {
       "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/favicon.png",
+      "bundler": "metro"
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "This app uses location to provide navigation and nearby places.",
+          "locationAlwaysPermission": "This app uses location to provide navigation and nearby places.",
+          "locationWhenInUsePermission": "This app uses location to provide navigation and nearby places."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Trajecta to access your camera to capture travel photos."
+        }
+      ],
       [
         "expo-splash-screen",
         {

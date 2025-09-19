@@ -1,36 +1,40 @@
-import React, { useRef, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  Dimensions,
-  Animated,
-  Alert,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useAuth } from '@/providers/AuthProvider';
 import { BlurView } from 'expo-blur';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import {
-  User,
-  MapPin,
-  Calendar,
-  Star,
-  Award,
-  Settings,
-  Bell,
-  Shield,
-  Heart,
-  Camera,
-  Globe,
-  Zap,
-  TrendingUp,
-  LogOut,
-  ChevronRight,
+    Bell,
+    Calendar,
+    Camera,
+    ChevronRight,
+    Globe,
+    Heart,
+    HelpCircle,
+    Info,
+    LogOut,
+    MapPin,
+    Settings,
+    Share,
+    Shield,
+    Star,
+    User,
+    Volume2,
+    Zap
 } from 'lucide-react-native';
-import { useAuth } from '@/providers/AuthProvider';
+import { useEffect, useRef, useState } from 'react';
+import {
+    Alert,
+    Animated,
+    Dimensions,
+    Linking,
+    ScrollView,
+    StyleSheet,
+    Switch,
+    Text,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 const { width } = Dimensions.get('window');
 
@@ -55,10 +59,17 @@ const recentTrips = [
 ];
 
 export default function ProfileScreen() {
-  const { user, logout, isAuthenticated } = useAuth();
+  const { user, signOut, session } = useAuth();
+  const isAuthenticated = !!user;
   const router = useRouter();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(50)).current;
+  
+  // Settings state
+  const [isDarkMode, setIsDarkMode] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const [locationEnabled, setLocationEnabled] = useState(true);
 
   useEffect(() => {
     Animated.parallel([
@@ -74,6 +85,87 @@ export default function ProfileScreen() {
       }),
     ]).start();
   }, []);
+
+  const handleSettingPress = (settingType: string) => {
+    switch (settingType) {
+      case 'account':
+        Alert.alert(
+          'Account Settings',
+          'Manage your account information, profile details, and privacy settings.',
+          [
+            { text: 'Edit Profile', onPress: () => console.log('Edit Profile') },
+            { text: 'Change Password', onPress: () => console.log('Change Password') },
+            { text: 'Cancel', style: 'cancel' },
+          ]
+        );
+        break;
+        
+      case 'notifications':
+        Alert.alert(
+          'Notification Settings',
+          'Configure when and how you receive notifications.',
+          [
+            { 
+              text: notificationsEnabled ? 'Disable Notifications' : 'Enable Notifications', 
+              onPress: () => setNotificationsEnabled(!notificationsEnabled) 
+            },
+            { text: 'Customize', onPress: () => console.log('Customize Notifications') },
+            { text: 'Cancel', style: 'cancel' },
+          ]
+        );
+        break;
+        
+      case 'privacy':
+        Alert.alert(
+          'Privacy & Security',
+          'Control your privacy settings and data sharing preferences.',
+          [
+            { text: 'Privacy Policy', onPress: () => Linking.openURL('https://example.com/privacy') },
+            { text: 'Data Settings', onPress: () => console.log('Data Settings') },
+            { text: 'Two-Factor Auth', onPress: () => console.log('2FA Settings') },
+            { text: 'Cancel', style: 'cancel' },
+          ]
+        );
+        break;
+        
+      case 'favorites':
+        router.push('/favorites' as any);
+        break;
+        
+      case 'help':
+        Alert.alert(
+          'Help & Support',
+          'Get help with using Trajecta or contact our support team.',
+          [
+            { text: 'FAQ', onPress: () => Linking.openURL('https://example.com/faq') },
+            { text: 'Contact Support', onPress: () => Linking.openURL('mailto:support@trajecta.com') },
+            { text: 'Tutorial', onPress: () => router.push('/onboarding' as any) },
+            { text: 'Cancel', style: 'cancel' },
+          ]
+        );
+        break;
+        
+      case 'about':
+        Alert.alert(
+          'About Trajecta',
+          'Trajecta v1.0.0\n\nYour ultimate travel companion powered by AI. Plan trips, discover places, and navigate the world with confidence.\n\n© 2024 Trajecta. All rights reserved.',
+          [{ text: 'OK' }]
+        );
+        break;
+        
+      case 'share':
+        Alert.alert(
+          'Share Trajecta',
+          'Help your friends discover amazing travel experiences!',
+          [
+            { text: 'Share via Message', onPress: () => console.log('Share Message') },
+            { text: 'Share on Social', onPress: () => console.log('Share Social') },
+            { text: 'Cancel', style: 'cancel' },
+          ]
+        );
+        break;
+    }
+  };
 
   return (
     <View style={styles.container}>
@@ -124,12 +216,12 @@ export default function ProfileScreen() {
                     </View>
                     <View style={styles.statDivider} />
                     <View style={styles.statItem}>
-                      <Text style={styles.statValue}>{user?.totalDistance || '156'}</Text>
+                      <Text style={styles.statValue}>{user?.total_distance || '156'}</Text>
                       <Text style={styles.statLabel}>Days</Text>
                     </View>
                     <View style={styles.statDivider} />
                     <View style={styles.statItem}>
-                      <Text style={styles.statValue}>{user?.countriesVisited || '12'}</Text>
+                      <Text style={styles.statValue}>{user?.countries_visited || '12'}</Text>
                       <Text style={styles.statLabel}>Countries</Text>
                     </View>
                   </View>
@@ -241,7 +333,10 @@ export default function ProfileScreen() {
             >
               <Text style={styles.sectionTitle}>Settings</Text>
               <View style={styles.settingsContainer}>
-                <TouchableOpacity style={styles.settingItem}>
+                <TouchableOpacity 
+                  style={styles.settingItem}
+                  onPress={() => handleSettingPress('account')}
+                >
                   <View style={styles.settingLeft}>
                     <Settings size={20} color="#00D4FF" />
                     <Text style={styles.settingText}>Account Settings</Text>
@@ -249,15 +344,49 @@ export default function ProfileScreen() {
                   <ChevronRight size={16} color="rgba(255, 255, 255, 0.5)" />
                 </TouchableOpacity>
                 
-                <TouchableOpacity style={styles.settingItem}>
+                <View style={styles.settingItem}>
                   <View style={styles.settingLeft}>
                     <Bell size={20} color="#00D4FF" />
                     <Text style={styles.settingText}>Notifications</Text>
                   </View>
-                  <ChevronRight size={16} color="rgba(255, 255, 255, 0.5)" />
-                </TouchableOpacity>
+                  <Switch
+                    value={notificationsEnabled}
+                    onValueChange={setNotificationsEnabled}
+                    trackColor={{ false: '#4A5568', true: '#00D4FF' }}
+                    thumbColor={notificationsEnabled ? '#FFFFFF' : '#CBD5E0'}
+                  />
+                </View>
                 
-                <TouchableOpacity style={styles.settingItem}>
+                <View style={styles.settingItem}>
+                  <View style={styles.settingLeft}>
+                    <Volume2 size={20} color="#00D4FF" />
+                    <Text style={styles.settingText}>Sound Effects</Text>
+                  </View>
+                  <Switch
+                    value={soundEnabled}
+                    onValueChange={setSoundEnabled}
+                    trackColor={{ false: '#4A5568', true: '#00D4FF' }}
+                    thumbColor={soundEnabled ? '#FFFFFF' : '#CBD5E0'}
+                  />
+                </View>
+                
+                <View style={styles.settingItem}>
+                  <View style={styles.settingLeft}>
+                    <MapPin size={20} color="#00D4FF" />
+                    <Text style={styles.settingText}>Location Services</Text>
+                  </View>
+                  <Switch
+                    value={locationEnabled}
+                    onValueChange={setLocationEnabled}
+                    trackColor={{ false: '#4A5568', true: '#00D4FF' }}
+                    thumbColor={locationEnabled ? '#FFFFFF' : '#CBD5E0'}
+                  />
+                </View>
+                
+                <TouchableOpacity 
+                  style={styles.settingItem}
+                  onPress={() => handleSettingPress('privacy')}
+                >
                   <View style={styles.settingLeft}>
                     <Shield size={20} color="#00D4FF" />
                     <Text style={styles.settingText}>Privacy & Security</Text>
@@ -265,10 +394,46 @@ export default function ProfileScreen() {
                   <ChevronRight size={16} color="rgba(255, 255, 255, 0.5)" />
                 </TouchableOpacity>
                 
-                <TouchableOpacity style={styles.settingItem}>
+                <TouchableOpacity 
+                  style={styles.settingItem}
+                  onPress={() => handleSettingPress('favorites')}
+                >
                   <View style={styles.settingLeft}>
                     <Heart size={20} color="#00D4FF" />
                     <Text style={styles.settingText}>Favorites</Text>
+                  </View>
+                  <ChevronRight size={16} color="rgba(255, 255, 255, 0.5)" />
+                </TouchableOpacity>
+                
+                <TouchableOpacity 
+                  style={styles.settingItem}
+                  onPress={() => handleSettingPress('share')}
+                >
+                  <View style={styles.settingLeft}>
+                    <Share size={20} color="#00D4FF" />
+                    <Text style={styles.settingText}>Share App</Text>
+                  </View>
+                  <ChevronRight size={16} color="rgba(255, 255, 255, 0.5)" />
+                </TouchableOpacity>
+                
+                <TouchableOpacity 
+                  style={styles.settingItem}
+                  onPress={() => handleSettingPress('help')}
+                >
+                  <View style={styles.settingLeft}>
+                    <HelpCircle size={20} color="#00D4FF" />
+                    <Text style={styles.settingText}>Help & Support</Text>
+                  </View>
+                  <ChevronRight size={16} color="rgba(255, 255, 255, 0.5)" />
+                </TouchableOpacity>
+                
+                <TouchableOpacity 
+                  style={styles.settingItem}
+                  onPress={() => handleSettingPress('about')}
+                >
+                  <View style={styles.settingLeft}>
+                    <Info size={20} color="#00D4FF" />
+                    <Text style={styles.settingText}>About Trajecta</Text>
                   </View>
                   <ChevronRight size={16} color="rgba(255, 255, 255, 0.5)" />
                 </TouchableOpacity>
@@ -277,12 +442,25 @@ export default function ProfileScreen() {
                   <TouchableOpacity 
                     style={[styles.settingItem, styles.logoutItem]} 
                     onPress={async () => {
-                      try {
-                        await logout();
-                        router.replace('/auth');
-                      } catch (error) {
-                        Alert.alert('Error', 'Failed to logout');
-                      }
+                      Alert.alert(
+                        'Logout',
+                        'Are you sure you want to logout?',
+                        [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: 'Logout',
+                            style: 'destructive',
+                            onPress: async () => {
+                              try {
+                                await signOut();
+                                router.replace('/auth');
+                              } catch (error) {
+                                Alert.alert('Error', 'Failed to logout');
+                              }
+                            }
+                          }
+                        ]
+                      );
                     }}
                   >
                     <View style={styles.settingLeft}>
@@ -326,8 +504,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   profileHeader: {
-    margin: 20,
-    borderRadius: 20,
+    margin: 16,
+    borderRadius: 16,
     overflow: 'hidden',
   },
   profileHeaderBlur: {
@@ -418,8 +596,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
   },
   section: {
-    paddingHorizontal: 20,
-    marginBottom: 24,
+    paddingHorizontal: 16,
+    marginBottom: 20,
   },
   sectionTitle: {
     fontSize: 20,
@@ -444,9 +622,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   statCard: {
-    width: (width - 60) / 2,
+    width: (width - 48) / 2,
     marginBottom: 12,
-    borderRadius: 16,
+    borderRadius: 12,
     overflow: 'hidden',
   },
   statCardBlur: {
@@ -478,9 +656,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   achievementCard: {
-    width: (width - 60) / 2,
+    width: (width - 48) / 2,
     marginBottom: 12,
-    borderRadius: 16,
+    borderRadius: 12,
     overflow: 'hidden',
   },
   achievementBlur: {

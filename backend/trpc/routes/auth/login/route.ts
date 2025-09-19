@@ -1,10 +1,11 @@
-import { z } from "zod";
-import { publicProcedure } from "../../../create-context";
 import { TRPCError } from "@trpc/server";
+import { z } from "zod";
+import { AuthService } from "../../../../../lib/auth";
+import { publicProcedure } from "../../../create-context";
 
 const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
+  email: z.string().email("Invalid email format"),
+  password: z.string().min(6, "Password must be at least 6 characters"),
 });
 
 export const loginProcedure = publicProcedure
@@ -12,31 +13,45 @@ export const loginProcedure = publicProcedure
   .mutation(async ({ input }) => {
     const { email, password } = input;
     
-    // In a real app, you would:
-    // 1. Find user by email
-    // 2. Verify password hash
-    // 3. Generate JWT token
-    
-    // For demo purposes, accept any valid email/password combo
-    if (password.length < 6) {
+    try {
+      // Login with Supabase
+      const result = await AuthService.loginWithEmail(
+        email.toLowerCase(),
+        password
+      );
+      
+      if (!result.user) {
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message: "Invalid email or password",
+        });
+      }
+      
+      return {
+        user: result.user,
+        session: result.session,
+        message: "Login successful",
+      };
+    } catch (error: any) {
+      console.error('Login error:', error);
+      
+      if (error.message?.includes('Invalid login credentials')) {
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message: "Invalid email or password",
+        });
+      }
+      
+      if (error.message?.includes('Email not confirmed')) {
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message: "Please verify your email address before signing in",
+        });
+      }
+      
       throw new TRPCError({
-        code: "UNAUTHORIZED",
-        message: "Invalid credentials",
+        code: "INTERNAL_SERVER_ERROR",
+        message: error.message || "An error occurred during login",
       });
     }
-    
-    const user = {
-      id: Math.random().toString(36).substr(2, 9),
-      email,
-      name: email.split('@')[0],
-      createdAt: new Date().toISOString(),
-    };
-    
-    const token = `jwt_${Math.random().toString(36).substr(2, 20)}`;
-    
-    return {
-      user,
-      token,
-      message: "Login successful",
-    };
   });
